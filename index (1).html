@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Yer itarish 3D</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#cfe8ff;font-family:system-ui,sans-serif;color:#fff;touch-action:none;-webkit-user-select:none;user-select:none}
+canvas{display:block;position:fixed;inset:0}
+.hud{position:fixed;top:0;left:0;right:0;display:flex;justify-content:space-between;padding:calc(env(safe-area-inset-top,0px) + 12px) 18px 0;font-weight:800;font-size:22px;text-shadow:0 2px 6px rgba(0,0,0,.65);pointer-events:none}
+#arrow{position:fixed;top:calc(env(safe-area-inset-top,0px) + 46px);left:50%;margin-left:-22px;width:44px;height:44px;pointer-events:none}
+#arrow svg{width:44px;height:44px;filter:drop-shadow(0 2px 4px rgba(0,0,0,.6))}
+#cam{position:fixed;bottom:12px;right:12px;width:96px;border-radius:10px;transform:scaleX(-1);opacity:.75;border:2px solid rgba(255,255,255,.6);display:none}
+#st{position:fixed;bottom:14px;left:16px;font-size:26px;text-shadow:0 2px 6px rgba(0,0,0,.6);pointer-events:none}
+#pop{position:fixed;top:38%;left:50%;transform:translateX(-50%);font-size:44px;font-weight:800;opacity:0;pointer-events:none;text-shadow:0 3px 10px rgba(0,0,0,.6)}
+#pop.show{animation:pop .8s ease-out}
+@keyframes pop{0%{opacity:1;transform:translate(-50%,0) scale(.7)}100%{opacity:0;transform:translate(-50%,-60px) scale(1.2)}}
+#ov{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(10,25,55,.78);text-align:center;padding:24px;box-sizing:border-box}
+#ov h1{margin:0;font-size:34px}
+#ov p{margin:0;max-width:340px;line-height:1.5;font-size:16px;opacity:.92}
+button{padding:14px 22px;border:0;border-radius:14px;background:#2f8bff;color:#fff;font-size:17px;font-weight:700;min-width:240px}
+button.b2{background:#6a5cff}
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted></video>
+<div class="hud"><div id="sc">💎 0</div><div id="tm">⏱ 60</div></div>
+<div id="arrow"><svg viewBox="0 0 44 44"><path d="M22 4 L36 36 L22 29 L8 36 Z" fill="#7df9ff" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg></div>
+<div id="st"></div>
+<div id="pop">+1 💎</div>
+<div id="ov">
+  <h1>🌍 Yer itarish</h1>
+  <p id="info">✊ Musht qiling va qo'lingizni <b>pastga torting</b>: yer orqaga ketadi, siz oldinga yurasiz. Qo'lni ochib yuqoriga qaytaring va yana torting. Yon tomonga tortsangiz, buriladi. Ikki qo'l tezroq. Ko'k nurli kristallarni toping, 60 soniya!</p>
+  <button id="b1">📷 Kamera bilan o'ynash</button>
+  <button id="b2" class="b2">👆 Barmoq bilan (kamerasiz)</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js"></script>
+<script>
+const $ = id => document.getElementById(id), rnd = (a,b) => a + Math.random()*(b-a);
+const R = new THREE.WebGLRenderer({antialias:false, powerPreference:'high-performance'});
+let pr = Math.min(devicePixelRatio, 1.5);
+R.setPixelRatio(pr); document.body.prepend(R.domElement);
+const FOG = 0xcfe8ff;
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(FOG, 8, 52);
+const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 500);
+camera.rotation.order = 'YXZ';
+scene.add(camera);
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x6a8a4a, 0.85));
+const sun = new THREE.DirectionalLight(0xfff0d0, 0.95); sun.position.set(50, 80, 30); scene.add(sun);
+
+// ---------- Osmon, quyosh, tog'lar ----------
+const sky = new THREE.Group(); scene.add(sky);
+{
+  const g = new THREE.SphereGeometry(300, 20, 14), c = [], top = new THREE.Color(0x3d86e0), hor = new THREE.Color(FOG), col = new THREE.Color();
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) { const t = Math.max(0, pos.getY(i) / 300); col.copy(hor).lerp(top, Math.pow(t, 0.55)); c.push(col.r, col.g, col.b); }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+  sky.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({vertexColors:true, side:THREE.BackSide, fog:false, depthWrite:false})));
+  const s = new THREE.Mesh(new THREE.SphereGeometry(14, 16, 12), new THREE.MeshBasicMaterial({color:0xfff4c2, fog:false}));
+  s.position.set(120, 150, -220); sky.add(s);
+  for (let i = 0; i < 18; i++) {
+    const a = i / 18 * Math.PI * 2, h = rnd(30, 60);
+    const m = new THREE.Mesh(new THREE.ConeGeometry(rnd(25, 40), h, 5), new THREE.MeshBasicMaterial({color: i % 2 ? 0x8aa5c8 : 0x7390b8, fog:false}));
+    m.position.set(Math.cos(a) * 200, h / 2 - 6, Math.sin(a) * 200); sky.add(m);
+  }
+}
+
+// ---------- Yer ----------
+function grassTex() {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const x = c.getContext('2d'); x.fillStyle = '#4c9a3a'; x.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 2600; i++) {
+    x.fillStyle = `hsla(${90 + Math.random()*35},${45 + Math.random()*25}%,${24 + Math.random()*26}%,.35)`;
+    x.fillRect(Math.random()*256, Math.random()*256, 2 + Math.random()*5, 2 + Math.random()*5);
+  }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t;
+}
+const TILE = 8, GS = 500, gt = grassTex(); gt.repeat.set(GS / TILE, GS / TILE);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(GS, GS), new THREE.MeshLambertMaterial({map:gt}));
+ground.rotation.x = -Math.PI / 2; scene.add(ground);
+
+// ---------- Dunyo ob'ektlari (cheksiz: o'yinchi atrofida aylanib turadi) ----------
+const SPAN = 110, H = SPAN / 2, D = new THREE.Object3D();
+const W = (b, p) => { const m = (b - p + H) % SPAN; return p + (m < 0 ? m + SPAN : m) - H; };
+function inst(geo, mat, n) { const m = new THREE.InstancedMesh(geo, mat, n); m.frustumCulled = false; scene.add(m); return m; }
+const mk = n => Array.from({length:n}, () => ({x:rnd(-H, H), z:rnd(-H, H), s:rnd(.8, 1.6), r:rnd(0, 6.28), wx:0, wz:0}));
+const trees = mk(120), rocks = mk(40), flowers = mk(160);
+const trunkG = new THREE.CylinderGeometry(.15, .22, 1.2, 6), cone1 = new THREE.ConeGeometry(1.1, 2.2, 7), cone2 = new THREE.ConeGeometry(.8, 1.8, 7);
+const lamb = c => new THREE.MeshLambertMaterial({color:c, flatShading:true});
+const iTrunk = inst(trunkG, lamb(0x6b4a2b), trees.length), iC1 = inst(cone1, lamb(0xffffff), trees.length), iC2 = inst(cone2, lamb(0xffffff), trees.length);
+const iRock = inst(new THREE.DodecahedronGeometry(.6, 0), lamb(0xffffff), rocks.length);
+const iFlow = inst(new THREE.IcosahedronGeometry(.13, 0), lamb(0xffffff), flowers.length);
+{
+  const c = new THREE.Color();
+  trees.forEach((t, i) => { c.setHSL(rnd(.28, .38), .55, rnd(.22, .34)); iC1.setColorAt(i, c); iC2.setColorAt(i, c.offsetHSL(0, 0, .05)); });
+  rocks.forEach((t, i) => { c.setHSL(.6, .05, rnd(.35, .55)); iRock.setColorAt(i, c); t.r2 = rnd(.5, .9); });
+  const cols = [0xff5c8a, 0xffd23f, 0xffffff, 0xb18cff, 0xff8a3d];
+  flowers.forEach((t, i) => iFlow.setColorAt(i, c.set(cols[i % 5])));
+}
+function put(m, i, x, y, z, ry, sx, sy, sz) { D.position.set(x, y, z); D.rotation.y = ry; D.scale.set(sx, sy, sz); D.updateMatrix(); m.setMatrixAt(i, D.matrix); }
+function layout(px, pz, resolve) {
+  trees.forEach((t, i) => {
+    t.wx = W(t.x, px); t.wz = W(t.z, pz);
+    put(iTrunk, i, t.wx, .6 * t.s, t.wz, t.r, t.s, t.s, t.s);
+    put(iC1, i, t.wx, 2.3 * t.s, t.wz, t.r, t.s, t.s, t.s);
+    put(iC2, i, t.wx, 3.5 * t.s, t.wz, t.r, t.s, t.s, t.s);
+  });
+  rocks.forEach((t, i) => { t.wx = W(t.x, px); t.wz = W(t.z, pz); put(iRock, i, t.wx, .25 * t.s, t.wz, t.r, t.s, t.s * t.r2, t.s); });
+  flowers.forEach((t, i) => put(iFlow, i, W(t.x, px), .12, W(t.z, pz), 0, 1, 1, 1));
+  [iTrunk, iC1, iC2, iRock, iFlow].forEach(m => m.instanceMatrix.needsUpdate = true);
+}
+
+// ---------- Kristallar ----------
+const crystals = [];
+const cGeo = new THREE.OctahedronGeometry(.5), cMat = new THREE.MeshLambertMaterial({color:0x44e0ff, emissive:0x1aa0d0, flatShading:true});
+const bGeo = new THREE.CylinderGeometry(.1, .1, 40, 8, 1, true), bMat = new THREE.MeshBasicMaterial({color:0x7df9ff, transparent:true, opacity:.35, blending:THREE.AdditiveBlending, depthWrite:false, fog:false});
+for (let i = 0; i < 5; i++) {
+  const g = new THREE.Group(), c = new THREE.Mesh(cGeo, cMat), b = new THREE.Mesh(bGeo, bMat);
+  c.scale.y = 1.6; c.position.y = 1.3; b.position.y = 20; g.add(c, b); scene.add(g); crystals.push({g, c});
+}
+const player = {x:0, z:0, yaw:0};
+function respawn(k) { const a = rnd(0, 6.28), d = rnd(14, 40); k.g.position.set(player.x + Math.sin(a) * d, 0, player.z + Math.cos(a) * d); }
+crystals.forEach(respawn);
+
+// ---------- Qo'llar (kamera ichida) ----------
+const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+const jGeo = new THREE.SphereGeometry(.03, 8, 6), boneGeo = new THREE.CylinderGeometry(.02, .02, 1, 6);
+function mkHand() {
+  const g = new THREE.Group(), mat = new THREE.MeshLambertMaterial({color:0xffd9b8, emissive:0x331a00, depthTest:false});
+  const joints = [], bones = [];
+  for (let i = 0; i < 21; i++) { const m = new THREE.Mesh(jGeo, mat); m.renderOrder = 10; g.add(m); joints.push(m); }
+  BONES.forEach(() => { const m = new THREE.Mesh(boneGeo, mat); m.renderOrder = 10; g.add(m); bones.push(m); });
+  g.visible = false; camera.add(g);
+  return {g, mat, joints, bones, cur:Array.from({length:21}, () => new THREE.Vector3()), tgt:Array.from({length:21}, () => new THREE.Vector3()), seen:false, last:0, grip:false, prev:null};
+}
+const hands = [mkHand(), mkHand()];
+const ZH = 1.4; let visW = 1, visH = 1;
+function resize() {
+  R.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  visH = 2 * ZH * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)); visW = visH * camera.aspect;
+}
+addEventListener('resize', resize); resize();
+
+// ---------- O'yin holati va harakat ----------
+let state = 'menu', score = 0, time = 60, useCam = false, pendF = 0, pendYaw = 0, walk = 0, speed = 0, dirty = true;
+const GF = 30, GY = 2.4;
+function pull(f, y) { if (state !== 'play') return; pendF = Math.max(-12, Math.min(25, pendF + f)); pendYaw += y; }
+
+function curl(lm) {
+  const d = (a, b) => Math.hypot((lm[a].x - lm[b].x) * 1.33, lm[a].y - lm[b].y);
+  let s = 0; [[8,5],[12,9],[16,13],[20,17]].forEach(([t, m]) => s += d(t, 0) / d(m, 0)); return s / 4;
+}
+function onResults(r) {
+  const L = r.multiHandLandmarks || [], HD = r.multiHandedness || [], now = performance.now(), used = [false, false];
+  L.forEach((lm, k) => {
+    let i = HD[k] && HD[k].label === 'Left' ? 0 : 1; if (used[i]) i = 1 - i; used[i] = true;
+    const h = hands[i]; h.seen = true; h.last = now;
+    for (let j = 0; j < 21; j++) h.tgt[j].set((.5 - lm[j].x) * visW * .95, (.5 - lm[j].y) * visH * .95 - .1, -ZH - lm[j].z * 1.5);
+    const c = curl(lm); if (!h.grip && c < 1.25) h.grip = true; else if (h.grip && c > 1.5) h.grip = false;
+    h.mat.color.set(h.grip ? 0xffb347 : 0xffd9b8); h.mat.emissive.set(h.grip ? 0x663300 : 0x331a00);
+    const w = {x:.5 - lm[0].x, y:.5 - lm[0].y};
+    if (h.grip && h.prev) { const dx = w.x - h.prev.x, dy = w.y - h.prev.y; if (Math.abs(dx) < .3 && Math.abs(dy) < .3) pull(-dy * GF, dx * GY); }
+    h.prev = h.grip ? w : null;
+  });
+  hands.forEach((h, i) => { if (!used[i]) { h.seen = false; h.grip = false; h.prev = null; } });
+  $('st').textContent = hands.map(h => h.seen ? (h.grip ? '✊' : '✋') : '·').join(' ');
+}
+
+// sichqoncha / barmoq bilan o'ynash
+let dragging = false, lp = null;
+addEventListener('pointerdown', e => { if (!useCam) { dragging = true; lp = [e.clientX, e.clientY]; } });
+addEventListener('pointerup', () => dragging = false);
+addEventListener('pointermove', e => {
+  if (!dragging || useCam) return;
+  pull((e.clientY - lp[1]) / innerHeight * GF, (e.clientX - lp[0]) / innerHeight * GY); lp = [e.clientX, e.clientY];
+});
+
+// ---------- Asosiy sikl ----------
+let last = performance.now(), fN = 0, fT = last, best = 0;
+try { best = +localStorage.getItem('yer3d_best') || 0; } catch (e) {}
+const lerpK = (dt, k) => 1 - Math.exp(-dt * k), UP = new THREE.Vector3(0, 1, 0), dv = new THREE.Vector3();
+function frame(t) {
+  requestAnimationFrame(frame);
+  const dt = Math.min((t - last) / 1000, .05); last = t;
+  // adaptiv sifat
+  fN++; if (t - fT > 1500) {
+    const fps = fN / ((t - fT) / 1000); fN = 0; fT = t;
+    const cap = Math.min(devicePixelRatio, 1.5);
+    if (fps < 35 && pr > .6) { pr = Math.max(.6, pr - .15); R.setPixelRatio(pr); R.setSize(innerWidth, innerHeight); }
+    else if (fps > 57 && pr < cap) { pr = Math.min(cap, pr + .1); R.setPixelRatio(pr); R.setSize(innerWidth, innerHeight); }
+  }
+  // harakat
+  const sF = pendF * lerpK(dt, 10), sY = pendYaw * lerpK(dt, 10); pendF -= sF; pendYaw -= sY;
+  player.yaw += sY; player.x += -Math.sin(player.yaw) * sF; player.z += -Math.cos(player.yaw) * sF;
+  speed += (Math.abs(sF) / Math.max(dt, .001) - speed) * lerpK(dt, 6); walk += Math.abs(sF);
+  if (Math.abs(sF) > 1e-5 || Math.abs(sY) > 1e-5 || dirty) {
+    layout(player.x, player.z);
+    [trees, rocks].forEach((arr, k) => arr.forEach(o => {
+      const rr = (k ? .7 : .55) * o.s, dx = player.x - o.wx, dz = player.z - o.wz, d2 = dx * dx + dz * dz;
+      if (d2 < rr * rr && d2 > 1e-6) { const d = Math.sqrt(d2); player.x = o.wx + dx / d * rr; player.z = o.wz + dz / d * rr; }
+    }));
+    dirty = false;
+  }
+  camera.position.set(player.x, 1.7 + Math.sin(walk * 2.2) * .05 * Math.min(1, speed / 4), player.z);
+  camera.rotation.y = player.yaw; camera.rotation.z = -sY * 1.5;
+  sky.position.set(player.x, 0, player.z);
+  ground.position.set(player.x, 0, player.z); gt.offset.set(player.x / TILE, -player.z / TILE);
+  // kristallar
+  let near = null, nd = 1e9;
+  crystals.forEach(k => {
+    k.c.rotation.y += dt * 1.6; k.c.position.y = 1.3 + Math.sin(t / 400 + k.g.position.x) * .15;
+    const dx = k.g.position.x - player.x, dz = k.g.position.z - player.z, d = Math.hypot(dx, dz);
+    if (d < nd) { nd = d; near = k; }
+    if (state === 'play' && d < 2.2) {
+      score++; time += 3; $('sc').textContent = '💎 ' + score; respawn(k);
+      const p = $('pop'); p.classList.remove('show'); void p.offsetWidth; p.classList.add('show');
+    }
+  });
+  if (near) {
+    const th = Math.atan2(-(near.g.position.x - player.x), -(near.g.position.z - player.z));
+    let rel = th - player.yaw; rel = Math.atan2(Math.sin(rel), Math.cos(rel));
+    $('arrow').style.transform = `rotate(${-rel * 57.3}deg)`;
+  }
+  // qo'llar
+  hands.forEach(h => {
+    if (h.seen && t - h.last > 200) h.seen = false;
+    h.g.visible = useCam && h.seen; if (!h.g.visible) return;
+    const k = lerpK(dt, 22); h.cur.forEach((v, j) => v.lerp(h.tgt[j], k));
+    h.joints.forEach((m, j) => m.position.copy(h.cur[j]));
+    BONES.forEach(([a, b], j) => {
+      const m = h.bones[j]; dv.subVectors(h.cur[b], h.cur[a]); const l = dv.length();
+      m.position.copy(h.cur[a]).addScaledVector(dv, .5); m.scale.set(1, l, 1); if (l > 1e-5) m.quaternion.setFromUnitVectors(UP, dv.normalize());
+    });
+  });
+  // vaqt
+  if (state === 'play') {
+    time -= dt; $('tm').textContent = '⏱ ' + Math.max(0, Math.ceil(time));
+    if (time <= 0) endGame();
+  }
+  R.render(scene, camera);
+}
+requestAnimationFrame(frame);
+
+function endGame() {
+  state = 'over'; if (score > best) { best = score; try { localStorage.setItem('yer3d_best', best); } catch (e) {} }
+  $('ov').style.display = 'flex'; document.querySelector('#ov h1').textContent = '🏁 Vaqt tugadi!';
+  $('info').innerHTML = `Natija: <b>${score} 💎</b><br>Eng yaxshi: <b>${best} 💎</b>`;
+  $('b1').textContent = '🔄 Qayta o\'ynash'; $('b2').style.display = 'none';
+}
+function begin() { score = 0; time = 60; pendF = pendYaw = 0; $('sc').textContent = '💎 0'; $('ov').style.display = 'none'; state = 'play'; }
+
+// ---------- Kamera + MediaPipe ----------
+let tracker, camOn = false, lastDet = 0;
+async function startCam() {
+  const info = $('info'); info.textContent = 'Kamera yoqilmoqda...';
+  const video = $('cam');
+  try {
+    video.srcObject = await navigator.mediaDevices.getUserMedia({video:{facingMode:'user', width:320, height:240}, audio:false}); await video.play();
+  } catch (e) { info.textContent = 'Kameraga ruxsat berilmadi. https orqali oching va ruxsat bering, yoki kamerasiz rejimni tanlang.'; return false; }
+  info.textContent = 'Qo\'l modeli yuklanmoqda (bir necha soniya)...';
+  tracker = new Hands({locateFile: f => 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/' + f});
+  tracker.setOptions({maxNumHands:2, modelComplexity:0, minDetectionConfidence:.6, minTrackingConfidence:.5});
+  tracker.onResults(onResults);
+  try { await tracker.initialize(); } catch (e) { info.textContent = 'Model yuklanmadi. Internetni tekshiring.'; return false; }
+  video.style.display = 'block'; camOn = true;
+  (async function pump() {
+    if (!camOn) return; const n = performance.now();
+    if (video.readyState >= 2 && n - lastDet >= 36) { lastDet = n; try { await tracker.send({image:video}); } catch (e) {} }
+    requestAnimationFrame(pump);
+  })();
+  return true;
+}
+$('b1').onclick = async () => {
+  if (state === 'over') { begin(); return; }
+  if (await startCam()) { useCam = true; begin(); }
+};
+$('b2').onclick = () => { useCam = false; begin(); };
+</script>
+</body>
+</html>
